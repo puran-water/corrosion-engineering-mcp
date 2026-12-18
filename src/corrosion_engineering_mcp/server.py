@@ -76,6 +76,8 @@ class FacadeValidationError(CorrosionPublicError, ValueError):
         elif isinstance(exc, InputContractViolationError):
             violations.append({'field': str(exc.details.get('field', '')), 'type': exc.code})
         super().__init__('VALIDATION_ERROR', 'VALIDATION_ERROR: tool arguments did not satisfy the registered input contract; no tool result was computed.', details={'reason_code': 'VALIDATION_ERROR', 'tool': tool_name, 'violations': violations, 'result_emitted': False})
+RUNNER_TOOLS = frozenset({'server_build_info'})
+RUNNER_TOOLS_RULE = "the shared HTTP runner's own tools (RUNNER_TOOLS) pass the corrosion discovery transform and call middleware unchanged; every other tool is a facade tool and needs its TOOL_INPUT_CONTRACTS row"
 
 class PublicValidationErrorMiddleware(Middleware):
     """Shape contract and Pydantic failures before FastMCP serializes them."""
@@ -83,6 +85,8 @@ class PublicValidationErrorMiddleware(Middleware):
     async def on_call_tool(self, context: MiddlewareContext[Any], call_next: Any) -> Any:
         tool_name = context.message.name
         arguments = context.message.arguments or {}
+        if tool_name in RUNNER_TOOLS:
+            return await call_next(context)
         try:
             validate_tool_input_contract(tool_name, arguments)
             return await call_next(context)
@@ -187,6 +191,7 @@ class CalculatePRENInput(StrictFiniteBaseModel):
     grade_type: str = Field(default='austenitic', description="Grade type: 'austenitic', 'duplex', or 'superaustenitic'")
     composition_basis: Literal['bulk_alloy', 'austenite_phase'] = Field(default='bulk_alloy', description='Composition sampling basis. The Liu phase-specific variant requires austenite_phase; the ASTM default accepts bulk_alloy.')
     formula_variant: Literal['ASTM_A511_PREN16', 'LIU_2020_DUPLEX_PREN30'] = Field(default='ASTM_A511_PREN16', description="Named PREN equation. ASTM_A511_PREN16 is the default for every grade; LIU_2020_DUPLEX_PREN30 must be selected explicitly and is valid only with grade_type='duplex'.")
+    grade: Optional[str] = Field(default=None, description="Optional stainless grade or UNS the composition is claimed for (e.g. '316L', 'S31603'); where named, a Cr below that grade's ASTM A240 minimum (the house minimum-chromium table) is refused")
 
 class EstimateServiceLifeInput(StrictFiniteBaseModel):
     """Input for service life estimation."""
@@ -215,6 +220,9 @@ class FloatDomainDiscoveryTransform(Transform):
     async def list_tools(self, tools: Sequence[Any]) -> Sequence[Any]:
         transformed = []
         for tool in tools:
+            if tool.name in RUNNER_TOOLS:
+                transformed.append(tool)
+                continue
             parameters = deepcopy(tool.parameters)
             apply_tool_input_contract_to_schema(tool.name, parameters)
             annotate_float_domain_schema(parameters)
@@ -705,13 +713,13 @@ async def screen_sulfide_exposure_tool(material: Annotated[str, Field(min_length
 @engineering_tool(name='corrosion_screen_mic', annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @public_tool_errors
 async def screen_mic_tool(material: Annotated[str, Field(min_length=1, max_length=80)], aerobic: Annotated[Optional[bool], Field(default=None)]=None, ORP_mV: Annotated[Optional[float], Field(default=None, ge=-2000.0, le=2000.0)]=None, ORP_reference_electrode: Annotated[Optional[str], Field(default=None, max_length=40)]=None, ORP_uncertainty_mV: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, dissolved_O2_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0, le=50.0)]=None, sulfate_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, sulfide_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, VFA_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, alkalinity_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, bulk_pH: Annotated[Optional[float], Field(default=None, ge=0.0, le=14.0)]=None, interface_pH: Annotated[Optional[float], Field(default=None, ge=0.0, le=14.0)]=None, Mn_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, Fe_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, OCP_ennoblement_mV: Annotated[Optional[float], Field(default=None, ge=-2000.0, le=2000.0)]=None, manganese_oxidising_biofilm_present: Annotated[Optional[bool], Field(default=None, description='Categorical surface observation; omitted is unknown. Used with biomineralised_MnO2_present and an observed OCP trajectory.')]=None, biomineralised_MnO2_present: Annotated[Optional[bool], Field(default=None, description='Categorical surface-analysis result; omitted is unknown.')]=None, OCP_ennoblement_trajectory_observed: Annotated[Optional[bool], Field(default=None, description='Categorical observation of an OCP trajectory, not a single OCP value.')]=None, dsrAB_copies_per_cm2: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, dsrAB_measurement_reference: Annotated[Optional[str], Field(default=None, min_length=1, max_length=240, description='qPCR assay, primer-set citation, or laboratory SOP reference. Required with dsrAB_copies_per_cm2.')]=None, dsrAB_uncertainty_copies_per_cm2: Annotated[Optional[float], Field(default=None, ge=0.0, description='Quantitative uncertainty of the reported sessile dsrAB abundance in copies/cm2. Required with dsrAB_copies_per_cm2.')]=None, deposits_present: Annotated[Optional[bool], Field(default=None)]=None, headspace_H2S_ppmv: Annotated[Optional[float], Field(default=None, ge=0.0, le=H2S_GAS_COMPOSITION_MAX_PPMV)]=None, relative_humidity_pct: Annotated[Optional[float], Field(default=None, ge=0.0, le=100.0)]=None, surface_pH: Annotated[Optional[float], Field(default=None, ge=0.0, le=14.0)]=None, acid_producing_biofilm_present: Annotated[Optional[bool], Field(default=None, description='Categorical APB surface observation; omitted is unknown.')]=None, sulfur_oxidising_biofilm_present: Annotated[Optional[bool], Field(default=None, description='Categorical SOB surface observation; omitted is unknown.')]=None, coating_or_lining: Annotated[Optional[str], Field(default=None, max_length=80)]=None, observed_corrosion_rate_mm_y: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, observed_rate_method: Annotated[Optional[str], Field(default=None, max_length=40)]=None, observed_rate_window_days: Annotated[Optional[float], Field(default=None, gt=0.0)]=None) -> Any:
-    'Identify which MIC mechanisms the evidence supports. NEVER predicts a rate.'
+    """Identify which MIC mechanisms the evidence supports. NEVER predicts a rate."""
     return await anyio.to_thread.run_sync(lambda: screen_mic(material=material, aerobic=aerobic, ORP_mV=ORP_mV, ORP_reference_electrode=ORP_reference_electrode, ORP_uncertainty_mV=ORP_uncertainty_mV, dissolved_O2_mg_L=dissolved_O2_mg_L, sulfate_mg_L=sulfate_mg_L, sulfide_mg_L=sulfide_mg_L, VFA_mg_L=VFA_mg_L, alkalinity_mg_L=alkalinity_mg_L, bulk_pH=bulk_pH, interface_pH=interface_pH, Mn_mg_L=Mn_mg_L, Fe_mg_L=Fe_mg_L, OCP_ennoblement_mV=OCP_ennoblement_mV, manganese_oxidising_biofilm_present=manganese_oxidising_biofilm_present, biomineralised_MnO2_present=biomineralised_MnO2_present, OCP_ennoblement_trajectory_observed=OCP_ennoblement_trajectory_observed, dsrAB_copies_per_cm2=dsrAB_copies_per_cm2, dsrAB_measurement_reference=dsrAB_measurement_reference, dsrAB_uncertainty_copies_per_cm2=dsrAB_uncertainty_copies_per_cm2, deposits_present=deposits_present, headspace_H2S_ppmv=headspace_H2S_ppmv, relative_humidity_pct=relative_humidity_pct, surface_pH=surface_pH, acid_producing_biofilm_present=acid_producing_biofilm_present, sulfur_oxidising_biofilm_present=sulfur_oxidising_biofilm_present, coating_or_lining=coating_or_lining, observed_corrosion_rate_mm_y=observed_corrosion_rate_mm_y, observed_rate_method=observed_rate_method, observed_rate_window_days=observed_rate_window_days))
 
 @engineering_tool(name='corrosion_screen_concrete_exposure', annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @public_tool_errors
 async def screen_concrete_exposure_tool(zone: Annotated[str, Field(description='submerged | buried | splash | headspace | external_atmospheric. Never inferred.')], sulfate_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, pH: Annotated[Optional[float], Field(default=None, ge=0.0, le=14.0)]=None, magnesium_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, ammonium_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, aggressive_CO2_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, chloride_mg_L: Annotated[Optional[float], Field(default=None, ge=0.0)]=None, temperature_C: Annotated[Optional[float], Field(default=None, ge=-30.0, le=120.0)]=None, carbonate_aggregate: Annotated[Optional[bool], Field(default=None)]=None, headspace_H2S_ppmv: Annotated[Optional[float], Field(default=None, ge=0.0, le=H2S_GAS_COMPOSITION_MAX_PPMV)]=None, relative_humidity_pct: Annotated[Optional[float], Field(default=None, ge=0.0, le=100.0)]=None, cement_type: Annotated[Optional[str], Field(default=None, max_length=60)]=None, lining: Annotated[Optional[str], Field(default=None, max_length=80)]=None, water_origin: Annotated[Optional[Literal['natural_groundwater', 'natural_surface_water', 'non_industrial_effluent', 'industrial_effluent', 'other']], Field(default=None, description='Origin used to establish the EN 206 Table-2 applicability basis. Industrial effluent and other origins require a specific study; omitted origin is exposed as an unconfirmed assumption.')]=None, flow_regime: Annotated[Optional[Literal['static_or_low_flow', 'high_flow']], Field(default=None, description='Water-flow declaration for EN 206 Table 2. High flow is outside the verified envelope; omission is exposed as an unconfirmed static/low-flow assumption.')]=None) -> Any:
-    'Classify a concrete exposure (EN 206 XA / ACI 318 S / IS 456) and screen'
+    """Classify a concrete exposure (EN 206 XA / ACI 318 S / IS 456) and screen"""
     return await anyio.to_thread.run_sync(lambda: screen_concrete_exposure(zone=zone, sulfate_mg_L=sulfate_mg_L, pH=pH, magnesium_mg_L=magnesium_mg_L, ammonium_mg_L=ammonium_mg_L, aggressive_CO2_mg_L=aggressive_CO2_mg_L, chloride_mg_L=chloride_mg_L, temperature_C=temperature_C, carbonate_aggregate=carbonate_aggregate, headspace_H2S_ppmv=headspace_H2S_ppmv, relative_humidity_pct=relative_humidity_pct, cement_type=cement_type, lining=lining, water_origin=water_origin, flow_regime=flow_regime))
 
 @engineering_tool(name='corrosion_screen_material_suitability', annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
@@ -881,7 +889,7 @@ async def assess_localized(material: Annotated[str, Field(min_length=1, descript
 
 @engineering_tool(name='corrosion_calculate_pren', annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @public_tool_errors
-async def calc_pren(Cr_wt_pct: Annotated[float, Field(ge=0.0, le=30.0, description='Chromium content in weight percent')], Mo_wt_pct: Annotated[float, Field(ge=0.0, le=10.0, description='Molybdenum content in weight percent')], N_wt_pct: Annotated[float, Field(ge=0.0, le=1.0, description='Nitrogen content in weight percent')], Mn_wt_pct: Annotated[Optional[float], Field(ge=0.0, le=20.0, description='Manganese content in weight percent; required for the explicit Liu austenite-phase equation')]=None, grade_type: Annotated[str, Field(description="Grade type: 'austenitic', 'duplex', or 'superaustenitic'")]='austenitic', composition_basis: Annotated[Literal['bulk_alloy', 'austenite_phase'], Field(description="Composition basis; Liu's phase-specific equation requires austenite_phase")]='bulk_alloy', formula_variant: Annotated[Literal['ASTM_A511_PREN16', 'LIU_2020_DUPLEX_PREN30'], Field(description='Named formula: ASTM_A511_PREN16 (default, ASTM A511/A511M-16 S32760 note B) or explicit duplex-only LIU_2020_DUPLEX_PREN30 literature variant')]='ASTM_A511_PREN16') -> dict:
+async def calc_pren(Cr_wt_pct: Annotated[float, Field(ge=0.0, le=30.0, description='Chromium content in weight percent')], Mo_wt_pct: Annotated[float, Field(ge=0.0, le=10.0, description='Molybdenum content in weight percent')], N_wt_pct: Annotated[float, Field(ge=0.0, le=1.0, description='Nitrogen content in weight percent')], Mn_wt_pct: Annotated[Optional[float], Field(ge=0.0, le=20.0, description='Manganese content in weight percent; required for the explicit Liu austenite-phase equation')]=None, grade_type: Annotated[str, Field(description="Grade type: 'austenitic', 'duplex', or 'superaustenitic'")]='austenitic', composition_basis: Annotated[Literal['bulk_alloy', 'austenite_phase'], Field(description="Composition basis; Liu's phase-specific equation requires austenite_phase")]='bulk_alloy', formula_variant: Annotated[Literal['ASTM_A511_PREN16', 'LIU_2020_DUPLEX_PREN30'], Field(description='Named formula: ASTM_A511_PREN16 (default, ASTM A511/A511M-16 S32760 note B) or explicit duplex-only LIU_2020_DUPLEX_PREN30 literature variant')]='ASTM_A511_PREN16', grade: Annotated[Optional[str], Field(description="Optional stainless grade or UNS the composition is claimed for (e.g. '316L', 'S31603'); where named, a Cr below that grade's ASTM A240 minimum (the house minimum-chromium table) is refused")]=None) -> dict:
     """
     Calculate PREN (Pitting Resistance Equivalent Number) from composition.
 
@@ -914,8 +922,8 @@ async def calc_pren(Cr_wt_pct: Annotated[float, Field(ge=0.0, le=30.0, descripti
         ))
         print(result["PREN"])  # 23.9
     """
-    params = build_tool_input(CalculatePRENInput, Cr_wt_pct=Cr_wt_pct, Mo_wt_pct=Mo_wt_pct, N_wt_pct=N_wt_pct, Mn_wt_pct=Mn_wt_pct, grade_type=grade_type, composition_basis=composition_basis, formula_variant=formula_variant)
-    return calculate_pren(Cr_wt_pct=params.Cr_wt_pct, Mo_wt_pct=params.Mo_wt_pct, N_wt_pct=params.N_wt_pct, Mn_wt_pct=params.Mn_wt_pct, grade_type=params.grade_type, composition_basis=params.composition_basis, formula_variant=params.formula_variant)
+    params = build_tool_input(CalculatePRENInput, Cr_wt_pct=Cr_wt_pct, Mo_wt_pct=Mo_wt_pct, N_wt_pct=N_wt_pct, Mn_wt_pct=Mn_wt_pct, grade_type=grade_type, composition_basis=composition_basis, formula_variant=formula_variant, grade=grade)
+    return calculate_pren(Cr_wt_pct=params.Cr_wt_pct, Mo_wt_pct=params.Mo_wt_pct, N_wt_pct=params.N_wt_pct, Mn_wt_pct=params.Mn_wt_pct, grade_type=params.grade_type, composition_basis=params.composition_basis, formula_variant=params.formula_variant, grade=params.grade)
 
 @engineering_tool(name='corrosion_estimate_service_life', annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 @public_tool_errors
@@ -1000,6 +1008,12 @@ async def get_server_info() -> ServerInfoResult:
     return ServerInfoResult(name='Corrosion Engineering MCP Server', version='0.5.0', phase='Registered multi-tier toolset with per-tool availability and suppression', tool_count=len(tool_registry), architecture='Per-tool corpus, calculation, screening, catalog, and metadata contracts', total_tools_planned=23, knowledge_base='handbook corpus not bundled; requires CORROSION_CORPUS_PATH', tool_registry=tool_registry, implemented_tools={'tier_0_handbook': [], 'configuration_dependent': ['corrosion_screen_materials', 'corrosion_query_typical_rates', 'corrosion_identify_mechanism'], 'tier_1_chemistry': ['corrosion_langelier_index', 'corrosion_predict_scaling'], 'tier_2_mechanistic': ['corrosion_generate_pourbaix', 'corrosion_predict_co2', 'corrosion_assess_oxidant_exposure', 'corrosion_screen_galvanic', 'corrosion_screen_sour_service', 'corrosion_screen_sulfide_exposure', 'corrosion_screen_mic', 'corrosion_screen_concrete_exposure', 'corrosion_screen_material_suitability'], 'phase_3_localized': ['corrosion_assess_localized', 'corrosion_calculate_pren'], 'engineering': ['corrosion_estimate_service_life', 'corrosion_resolve_material_identity'], 'metadata': ['corrosion_get_server_info', 'corrosion_get_phreeqc_status'], 'withdrawn_or_tombstoned': ['corrosion_predict_co2_h2s', 'corrosion_predict_aerated_chloride', 'corrosion_assess_galvanic']}, supported_materials=material_ids, advertised_materials=material_ids, supported_elements_pourbaix=list(SUPPORTED_POURBAIX_ELEMENTS), nrl_provenance='NRL-derived coefficient files are vendored, but the galvanic and aerated-chloride rate accessors are withdrawn and absolute E_pit is suppressed. No NRL validation dataset is claimed.', github='https://github.com/puran-water/corrosion-engineering-mcp', documentation='See README.md and docs/')
 
 def main():
+    import sys
+    mcp_common = Path(__file__).resolve().parents[1] / 'mcp-common'
+    if str(mcp_common) not in sys.path:
+        sys.path.insert(0, str(mcp_common))
+    from http_runner import start
+    start(mcp, 'corrosion-engineering')
     mcp.run(transport='stdio')
 if __name__ == '__main__':
     main()

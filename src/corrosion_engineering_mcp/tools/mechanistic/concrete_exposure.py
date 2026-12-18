@@ -69,8 +69,8 @@ SOURCES
 [ACI]    ACI 318-19 Table 19.3.1.1, sulfate exposure classes S0-S3, as
          reproduced in official ACI-hosted training material at slide 69. The
          dissolved-sulfate edge semantics were content-read there.
-[IS456]  IS 456:2000 Table 4, sulfate classes for Indian practice - carried
-         because it is the code that actually governs our Indian projects.
+[IS456]  IS 456:2000 Table 4, sulfate classes - carried as a national code
+         a project may be designed to.
          LICENSED, NOT machine-verified.
 [JSKB15] Jiang, Sun, Keller & Bond, "Identification of controlling factors for
          the initiation of corrosion of fresh concrete sewers", Water Research

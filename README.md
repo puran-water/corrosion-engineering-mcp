@@ -62,7 +62,7 @@ See [known issue details](KNOWN-ISSUES.md), [test results](TEST-RESULTS.md), [co
 
 See LICENSE, NOTICE and THIRD-PARTY-NOTICES for the wrapper and retained upstream material. External dependencies retain their own licenses.
 
-Built by [Puran Water](https://puranwater.com).
+Built on the U.S. Naval Research Laboratory's [corrosion-modeling-applications](https://github.com/USNavalResearchLaboratory/corrosion-modeling-applications), a NORSOK M-506 implementation from [norsokm506](https://github.com/dungnguyen2/norsokm506) by Dung Nguyen (modified), and [PHREEQC](https://www.usgs.gov/software/phreeqc-version-3) through [PhreeqPython](https://github.com/Vitens/phreeqpython), with [fluids](https://github.com/CalebBell/fluids) and [ht](https://github.com/CalebBell/ht) by Caleb Bell. Adapted as an MCP server by [Puran Water](https://puranwater.com).
 
 Historical source-suite snapshot: 1551 passed. These counts predate the cleaned standalone export; they are not its qualification result. Later repairs covered selected subsets only. See [historical quality scope](HISTORICAL-QUALITY.md).
 

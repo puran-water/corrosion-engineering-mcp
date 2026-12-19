@@ -120,7 +120,7 @@ def available_phreeqc_databases() -> tuple[str, ...]:
 D5_RULING_ID = 'PUBLIC-RULE-762de2e5f9c5'
 
 def resolve_phreeqc_database(database: str=DEFAULT_PHREEQC_DATABASE) -> tuple[str, Path, Path]:
-    'Resolve a database name or file path to (name, directory, full_path).'
+    """Resolve a database name or file path to (name, directory, full_path)."""
     database_path = Path(database).expanduser()
     if database_path.is_absolute():
         full_path = database_path.resolve()
@@ -135,7 +135,7 @@ def resolve_phreeqc_database(database: str=DEFAULT_PHREEQC_DATABASE) -> tuple[st
     return (database, database_dir, full_path)
 
 def phreeqc_database_record(database: str=DEFAULT_PHREEQC_DATABASE) -> dict[str, str]:
-    'Public engineering calculation interface.'
+    """Public engineering calculation interface."""
     import hashlib
     database_name, database_dir, database_path = resolve_phreeqc_database(database)
     try:
@@ -185,6 +185,11 @@ def get_phreeqc_engine_status(databases: Iterable[str] | None=None) -> PhreeqcEn
     that genuinely needs ``pitzer.dat`` for a brine can check that row rather than
     trusting a single aggregated boolean. An architecture mismatch still gates
     ``ready`` outright: in that case nothing loads at all.
+
+    ``error`` is why the engine is not ready (the architecture mismatch, else the
+    default database's failure) and is None when ``ready``; an optional database
+    that does not load is reported only in its own ``databases_loadable`` row, so a
+    package that does not ship it is not read as failing.
     """
     lib_path = viphreeqc_library_path()
     lib_path_text = str(lib_path) if lib_path else None
@@ -204,5 +209,5 @@ def get_phreeqc_engine_status(databases: Iterable[str] | None=None) -> PhreeqcEn
     default_name = Path(status_databases[0]).name if status_databases else DEFAULT_PHREEQC_DATABASE
     default_status = next((item for item in db_results if item.name == default_name), None)
     ready = arch_error is None and bool(default_status and default_status.ok)
-    return PhreeqcEngineStatus(ready=ready, viphreeqc_lib_path=lib_path_text, viphreeqc_arch=arch, databases_loadable=tuple(db_results), error=first_error)
+    return PhreeqcEngineStatus(ready=ready, viphreeqc_lib_path=lib_path_text, viphreeqc_arch=arch, databases_loadable=tuple(db_results), error=None if ready else arch_error or (default_status.error if default_status else None) or first_error)
 __all__ = ['DEFAULT_PHREEQC_DATABASE', 'DEFAULT_STATUS_DATABASES', 'PHREEQCBackendUnavailableError', 'PhreeqcDatabaseProbe', 'PhreeqcEngineStatus', 'available_phreeqc_databases', 'create_phreeqpython', 'phreeqc_database_record', 'detect_shared_library_arch', 'get_phreeqc_engine_status', 'phreeqc_database_directory', 'repository_database_directory', 'HOUSE_DATABASE_RULING_ID', 'resolve_phreeqc_database', 'viphreeqc_library_path']
